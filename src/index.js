@@ -10,12 +10,9 @@ import ShareClient from './api/share.js';
 gopeed.events.onResolve(async (ctx) => {
   if (ctx.req.url.includes('pan.baidu.com/disk/main')) {
     const u = new URL(ctx.req.url);
-    const pathReg = /path=(.*)/;
-    const match = u.hash.match(pathReg);
-    if (!match) {
-      return;
-    }
-    const dir = match[1];
+    const match = /[?&]path=([^&]*)/.exec(u.hash) || /[?&]path=([^&]*)/.exec(u.search);
+    const dir = match ? match[1] : '%2F';
+    if (!match && !ctx.req.browser?.anchor) return;
     await resolveWithOpen(ctx, dir);
   } else if (ctx.req.url.includes('pan.baidu.com/wap/home')) {
     const u = new URL(ctx.req.url);
@@ -45,16 +42,35 @@ async function resolveWithOpen(ctx, dir) {
     gopeed.settings.clientSecret,
     gopeed.settings.refreshToken
   );
-  const fileList = await openClient.getFileList(dir);
+  const anchor = ctx.req.browser?.anchor;
+  let fileList;
+  if (anchor) {
+    if (!gopeed.settings.refreshToken) throw new MessageError('请先在 Gopeed 百度网盘扩展中配置 Refresh Token');
+    const labels = ctx.req.labels || {};
+    const items = JSON.parse(labels.items || 'null');
+    const selected = anchor.id === 'item' ? [items] : items;
+    if (!Array.isArray(selected) || !selected.length || selected.some(item => !item || (!item.id && !item.name))) {
+      throw new MessageError('请重新选择要下载的文件');
+    }
+    const count = /已选[中择]?\s*([\d,]+)/.exec(labels.selection || '');
+    if (count && Number(count[1].replace(/,/g, '')) !== selected.length) {
+      throw new MessageError('未能读取全部选中项，请分批选择后重试');
+    }
+    fileList = await openClient.selectedFiles(dir, selected);
+    if (!fileList.length) throw new MessageError('选中的目录没有可下载的文件');
+  } else {
+    fileList = await openClient.getFileList(dir);
+  }
+  const root = decodeURIComponent(dir).replace(/\/+$/, '') + '/';
 
-  gopeed.logger.debug('fileList', JSON.stringify(fileList));
+
 
   ctx.res = {
     name,
     files: fileList.map((item) => ({
       name: item.server_filename,
       size: item.size,
-      path: decodeURIComponent(item.path.replace(dir, '')).split('/').slice(1, -1).join('/'),
+      path: decodeURIComponent(item.path).slice(root.length).split('/').slice(0, -1).join('/'),
       req: {
         url: `http://d.pcs.baidu.com/file/${item.fs_id}`, // 随便生成一个无效的下载链接，在 onStart 回调里去获取真实下载链接
         extra: {
@@ -64,7 +80,7 @@ async function resolveWithOpen(ctx, dir) {
         },
         labels: {
           [gopeed.info.identity]: '1',
-          fid: item.fs_id,
+          fid: String(item.fs_id),
           notShare: '1',
         },
       },
@@ -94,7 +110,7 @@ async function resolveWithShare(ctx) {
   const parentDir = shareInfo.title.split('/').slice(0, -1).join('/') + '/';
   const fileList = await shareClient.getFileList();
 
-  gopeed.logger.debug('fileList', JSON.stringify(fileList));
+
 
   ctx.res = {
     name,
@@ -114,7 +130,7 @@ async function resolveWithShare(ctx) {
           rawUrl: ctx.req.url,
           surl: surl,
           pwd: pwd,
-          fid: item.fs_id,
+          fid: String(item.fs_id),
         },
       },
     })),
@@ -154,7 +170,7 @@ async function updateDlink(task) {
       dlink = await shareClient.getDlink(fid);
     }
 
-    gopeed.logger.info('dlink', dlink);
+
     req.url = dlink;
     req.extra = {
       header: {

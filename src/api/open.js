@@ -18,14 +18,15 @@ class Client {
     let lastError = null;
     for (let i = 0; i < 3; i++) {
       params.access_token = await this._refreshAccessToken(this.refreshToken);
-      gopeed.logger.debug('params.access_token', params.access_token);
+
       const paramsStr = Object.keys(params)
         .map((key) => `${key}=${params[key]}`)
         .join('&');
       const res = await fetch(`${API_URL}${path}?${paramsStr}`, {
         headers: this.headers,
       });
-      const data = await res.json();
+      // Keep Baidu 64-bit IDs intact before JavaScript number conversion.
+      const data = JSON.parse((await res.text()).replace(/("fs_id"\s*:\s*)(\d+)/g, '$1"$2"'));
       if (data.errno != 0) {
         lastError = new Error('接口调用失败，path=' + path + ', errno=' + data.errno);
         // access_token 过期处理，移除缓存
@@ -48,6 +49,35 @@ class Client {
   async getFileList(dir) {
     const list = await deepFileList(this._doGetList.bind(this), dir, 2);
     return list;
+  }
+
+  async selectedFiles(dir, selected) {
+    // Resolve names only against the current directory, never across the drive.
+    const rows = await this._doGetList(dir);
+    const byId = new Map(rows.map(row => [String(row.fs_id), row]));
+    const byName = new Map();
+    for (const row of rows) {
+      byName.set(row.server_filename, byName.has(row.server_filename) ? null : row);
+    }
+    const chosen = new Map();
+    for (const { id, name } of selected) {
+      const row = /^\d+$/.test(id || '') ? byId.get(id) : byName.get(name);
+      if (!row) throw new MessageError('无法在当前目录确认选中的文件，请检查网盘账号并刷新页面');
+      chosen.set(String(row.fs_id), row);
+    }
+    const files = [];
+    const visited = new Set();
+    const walk = async (items) => {
+      for (const item of items) {
+        const id = String(item.fs_id);
+        if (visited.has(id)) continue;
+        visited.add(id);
+        if (item.isdir == 1) await walk(await this._doGetList(item.path));
+        else files.push(item);
+      }
+    };
+    await walk(chosen.values());
+    return files;
   }
 
   async _doGetList(dir) {
@@ -77,6 +107,7 @@ class Client {
           return e;
         })
       );
+      if (data.list.length < limit) break;
     }
     return fileList;
   }
