@@ -4,10 +4,94 @@
   "title": "百度网盘下载",
   "description": "支持百度云下载，SVIP可满速下载",
   "icon": "icon.png",
-  "version": "1.3.7",
+  "version": "1.4.0",
   "homepage": "https://github.com/monkeyWie/gopeed-extension-baiduwp",
   "repository": {
     "url": "https://github.com/monkeyWie/gopeed-extension-baiduwp"
+  },
+  "browser": {
+    "anchors": [
+      {
+        "id": "item",
+        "mode": "direct",
+        "urls": [
+          "*://pan.baidu.com/disk/main/*"
+        ],
+        "mounts": [
+          {
+            "selector": ".wp-s-pan-list :is(.nd-table__body-row, .wp-s-table-skin-hoc__tr) .wp-s-pan-list__file-name-title-text",
+            "placement": "afterend",
+            "all": true
+          }
+        ],
+        "tooltip": "使用 Gopeed 下载",
+        "style": "height: 28px; color: #06a7ff; background-color: transparent; border: none; box-shadow: none; --icon-color: currentColor; --icon-size: 17px;",
+        "extract": {
+          "items": {
+            "closest": ":is(.nd-table__body-row, .wp-s-table-skin-hoc__tr)",
+            "required": true,
+            "fields": {
+              "id": {
+                "attribute": "data-id"
+              },
+              "name": {
+                "selector": ".wp-s-pan-list__file-name-title-text",
+                "text": true
+              }
+            }
+          }
+        },
+        "labels": {
+          "items": "{{items}}"
+        }
+      },
+      {
+        "id": "selected",
+        "mode": "direct",
+        "urls": [
+          "*://pan.baidu.com/disk/main/*"
+        ],
+        "mounts": [
+          {
+            "selector": ".nd-file-list-toolbar__actions",
+            "placement": "beforeend"
+          },
+          {
+            "selector": ".wp-s-pan-list .nd-table__header-th .content",
+            "placement": "afterend"
+          }
+        ],
+        "tooltip": "使用 Gopeed 下载选中项",
+        "style": "height: 28px; color: #06a7ff; background-color: transparent; border: none; box-shadow: none; --icon-color: currentColor; --icon-size: 17px;",
+        "extract": {
+          "items": {
+            "selector": ".wp-s-pan-list :is(.nd-table__body-row, .wp-s-table-skin-hoc__tr).selected",
+            "scope": "document",
+            "all": true,
+            "required": true,
+            "fields": {
+              "id": {
+                "attribute": "data-id"
+              },
+              "name": {
+                "selector": ".wp-s-pan-list__file-name-title-text",
+                "text": true
+              }
+            }
+          },
+          "selection": {
+            "scope": "document",
+            "selector": ".wp-s-pan-list .nd-table__header",
+            "text": true
+          }
+        },
+        "labels": {
+          "items": "{{items}}",
+          "selection": "{{selection}}"
+        },
+        "title": "下载选中项"
+      }
+    ]
   },
   "scripts": [
     {
